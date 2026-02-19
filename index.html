@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>مغامرة الحب: سلطان ومرام</title>
+    <style>
+        :root { --main: #ff4d6d; --gold: #ffd700; }
+        body { margin: 0; padding: 0; overflow: hidden; background: #1a1a1a; font-family: 'Arial', sans-serif; }
+        
+        #game-container { 
+            position: relative; width: 100vw; height: 100vh; 
+            max-width: 800px; max-height: 600px; margin: auto;
+            background: url('https://i.imgur.com/lcywALZ.jpeg') no-repeat center center;
+            background-size: cover; border: 5px solid var(--main); box-sizing: border-box;
+        }
+
+        canvas { position: absolute; top: 0; left: 0; z-index: 10; width: 100%; height: 100%; }
+
+        /* الشاشات */
+        .overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8); color: white; display: flex;
+            flex-direction: column; align-items: center; justify-content: center;
+            z-index: 100; text-align: center; padding: 20px; box-sizing: border-box;
+        }
+
+        button {
+            padding: 15px 40px; font-size: 22px; cursor: pointer; 
+            background: var(--main); border: 2px solid var(--gold); 
+            color: white; border-radius: 50px; margin: 10px; font-weight: bold;
+        }
+
+        #hud {
+            position: absolute; top: 10px; right: 10px; z-index: 50;
+            color: white; background: rgba(255, 77, 109, 0.7);
+            padding: 5px 15px; border-radius: 20px; font-weight: bold;
+        }
+
+        /* أزرار الجوال (الأسهم) */
+        #mobile-controls {
+            position: absolute; bottom: 30px; width: 100%;
+            display: none; justify-content: space-between; padding: 0 30px;
+            box-sizing: border-box; z-index: 150; pointer-events: none;
+        }
+        .touch-btn {
+            width: 75px; height: 75px; background: rgba(255, 255, 255, 0.3);
+            border: 3px solid white; border-radius: 15px; pointer-events: auto;
+            display: flex; align-items: center; justify-content: center; font-size: 35px;
+            -webkit-user-select: none; user-select: none;
+        }
+
+        #dialogue-box {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 85%; background: white; color: #333; padding: 20px;
+            border-radius: 20px; border: 5px solid var(--main); display: none; z-index: 200;
+        }
+        
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="hud" class="hidden">المرحلة: <span id="level-val">1</span> | ❤️: <span id="score-val">0</span></div>
+
+    <div id="start-screen" class="overlay">
+        <h1 style="color:var(--main); font-size: 40px;">مغـامرة الحـب</h1>
+        <p>سلطان ومرام: يداً بيد للأبد</p>
+        <button onclick="showSelect()">ابدأ اللعب</button>
+    </div>
+
+    <div id="select-screen" class="overlay hidden">
+        <h2>من هو بطل اليوم؟</h2>
+        <button onclick="begin('sultan')">سلطان</button>
+        <button onclick="begin('maram')">مرام</button>
+    </div>
+
+    <div id="dialogue-box">
+        <h3 id="speaker-name" style="margin:0; color:var(--main)"></h3>
+        <p id="speech-text" style="font-size: 1.2rem; font-weight: bold;"></p>
+        <button onclick="nextLvl()">المرحلة التالية ❤️</button>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <div id="mobile-controls">
+        <div style="display:flex; gap:15px;">
+            <div class="touch-btn" id="leftBtn">◀</div>
+            <div class="touch-btn" id="rightBtn">▶</div>
+        </div>
+        <div class="touch-btn" id="upBtn">▲</div>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+canvas.width = 800; canvas.height = 600;
+
+const imgSultan = new Image(); imgSultan.src = 'https://i.imgur.com/JZYhwZA.png';
+const imgMaram = new Image(); imgMaram.src = 'https://i.imgur.com/fewk1ed.png';
+const imgHeart = new Image(); imgHeart.src = 'https://cdn-icons-png.flaticon.com/512/833/833472.png';
+
+let player, partner, platforms = [], hearts = [], currentLvl = 1, score = 0;
+let heroType = 'sultan', state = 'menu';
+let keys = { left: false, right: false, up: false };
+
+function showSelect() {
+    document.getElementById('start-screen').classList.add('hidden');
+    document.getElementById('select-screen').classList.remove('hidden');
+}
+
+function begin(choice) {
+    heroType = choice;
+    document.getElementById('select-screen').classList.add('hidden');
+    document.getElementById('hud').classList.remove('hidden');
+    document.getElementById('mobile-controls').style.display = 'flex';
+    state = 'playing';
+    buildLevel();
+    loop();
+}
+
+function buildLevel() {
+    player = { x: 80, y: 450, w: 70, h: 90, vx: 0, vy: 0, onGround: false };
+    partner = { x: 10, y: 450, w: 70, h: 90 };
+    
+    // توليد منصات متغيرة حسب المرحلة
+    platforms = [
+        { x: 0, y: 550, w: 1000, h: 50 }, // الأرضية
+        { x: 200 + (Math.random()*50), y: 420, w: 160, h: 25 },
+        { x: 450 + (Math.random()*50), y: 310, w: 160, h: 25 },
+        { x: 150 + (Math.random()*50), y: 220, w: 160, h: 25 }
+    ];
+
+    hearts = [];
+    platforms.forEach((p, i) => { if(i > 0) hearts.push({ x: p.x + 60, y: p.y - 45, taken: false }); });
+}
+
+function loop() {
+    if (state !== 'playing') return;
+    update();
+    draw();
+    requestAnimationFrame(loop);
+}
+
+function update() {
+    if (keys.right) player.vx = 6;
+    else if (keys.left) player.vx = -6;
+    else player.vx = 0;
+
+    if (keys.up && player.onGround) { player.vy = -18; player.onGround = false; }
+
+    player.vy += 0.8; 
+    player.x += player.vx;
+    player.y += player.vy;
+
+    // التصادم
+    player.onGround = false;
+    platforms.forEach(p => {
+        if (player.x + 20 < p.x + p.w && player.x + player.w - 20 > p.x &&
+            player.y + player.h > p.y && player.y + player.h < p.y + p.h + 20 && player.vy >= 0) {
+            player.y = p.y - player.h;
+            player.vy = 0;
+            player.onGround = true;
+        }
+    });
+
+    // الشريك يتبعك
+    let target = player.x - 70;
+    partner.x += (target - partner.x) * 0.1;
+    partner.y = player.y;
+
+    // جمع القلوب
+    hearts.forEach(h => {
+        if (!h.taken && Math.abs(player.x - h.x) < 50 && Math.abs(player.y - h.y) < 50) {
+            h.taken = true; score++;
+            document.getElementById('score-val').innerText = score;
+        }
+    });
+
+    if (player.x > 750) finishLvl();
+}
+
+function draw() {
+    ctx.clearRect(0, 0, 800, 600);
+    ctx.fillStyle = "#ff758f";
+    platforms.forEach(p => { 
+        ctx.fillRect(p.x, p.y, p.w, p.h); 
+        ctx.strokeStyle = "white"; ctx.strokeRect(p.x, p.y, p.w, p.h);
+    });
+    hearts.forEach(h => { if (!h.taken) ctx.drawImage(imgHeart, h.x, h.y, 40, 40); });
+    
+    let pImg = heroType === 'sultan' ? imgSultan : imgMaram;
+    let sImg = heroType === 'sultan' ? imgMaram : imgSultan;
+    ctx.drawImage(pImg, player.x, player.y, player.w, player.h);
+    ctx.drawImage(sImg, partner.x, partner.y, partner.w, partner.h);
+}
+
+function finishLvl() {
+    state = 'dialogue';
+    const box = document.getElementById('dialogue-box');
+    const name = document.getElementById('speaker-name');
+    const msg = document.getElementById('speech-text');
+
+    // تصحيح لغوي للحوارات (سلطان ذكر، مرام أنثى)
+    const sultanTalks = ["يا مرام، أنتِ أجمل ما في رحلتي.", "قلبي معكِ دائماً يا أميرة حياتي.", "جمعتُ لكِ كل القلوب الممكنة."];
+    const maramTalks = ["يا سلطان، أنتَ بطلي وسندي في هذا الطريق.", "أنا معك أينما تذهب يا حبيبي.", "كل خطوة بجانبكَ هي أمان بالنسبة لي."];
+
+    if (heroType === 'sultan') {
+        name.innerText = "سلطان يقول لمرام:";
+        msg.innerText = sultanTalks[Math.floor(Math.random()*sultanTalks.length)];
+    } else {
+        name.innerText = "مرام تقول لسلطان:";
+        msg.innerText = maramTalks[Math.floor(Math.random()*maramTalks.length)];
+    }
+    box.style.display = 'block';
+}
+
+function nextLvl() {
+    currentLvl++;
+    document.getElementById('level-val').innerText = currentLvl;
+    document.getElementById('dialogue-box').style.display = 'none';
+    state = 'playing';
+    buildLevel();
+    loop();
+}
+
+// التحكم (كيبورد + لمس)
+window.onkeydown = (e) => {
+    if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = true;
+    if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = true;
+    if (e.code === 'KeyW' || e.code === 'Space' || e.code === 'ArrowUp') keys.up = true;
+};
+window.onkeyup = (e) => {
+    if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false;
+    if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false;
+    if (e.code === 'KeyW' || e.code === 'Space' || e.code === 'ArrowUp') keys.up = false;
+};
+
+const setupTouch = (id, key) => {
+    const btn = document.getElementById(id);
+    btn.ontouchstart = (e) => { e.preventDefault(); keys[key] = true; };
+    btn.ontouchend = (e) => { e.preventDefault(); keys[key] = false; };
+};
+setupTouch('leftBtn', 'left'); setupTouch('rightBtn', 'right'); setupTouch('upBtn', 'up');
+
+</script>
+</body>
+</html>
